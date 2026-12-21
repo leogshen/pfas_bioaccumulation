@@ -5,6 +5,8 @@ __pycache__/
 outputs/
 data/raw/*
 data/processed/*
+data/source_extractions/*
+results/combined_lopo_seed42_metrics.json
 !data/raw/.gitkeep
 !data/processed/.gitkeep
 

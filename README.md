@@ -70,6 +70,25 @@ Outputs include a data audit, test metrics, held-out predictions, split assignme
 a final model fitted on all usable rows. The final model is for later inference; reported
 performance always comes only from the held-out 20% group.
 
+For the expanded leave-one-paper-out evaluation:
+
+```bash
+python scripts/fetch_pubchem_descriptors.py \
+  --output data/chemical_descriptors_pubchem.csv
+
+python scripts/build_combined_dataset.py \
+  --itrc /path/to/ITRC_Table5-2_Plants_BCF_BAF_Apr2020.xlsx \
+  --sheet-extract /path/to/local/literature_sheet_exact.csv \
+  --descriptors data/chemical_descriptors_pubchem.csv \
+  --output data/processed/combined_accumulation_factors.csv
+
+python -m pfas_bioaccumulation.baseline \
+  --input data/processed/combined_accumulation_factors.csv \
+  --output-dir outputs/combined_lopo \
+  --evaluation leave-one-paper-out \
+  --seed 42
+```
+
 ## Data recovery status
 
 The initial source inventory includes the official ITRC Table 5-2 plant BCF/BAF workbook,
@@ -86,4 +105,20 @@ paper (77.6/22.4 by row, the closest whole-paper split to 80/20). The random for
 not beat the training-median predictor. This negative result is evidence that paper-level
 protocol differences and missing study context currently dominate the small dataset; it
 is not evidence that the held-out test set should be folded back into training.
+
+## Expanded leave-one-paper-out workflow
+
+The combined workflow adds exact local literature-Sheet observations and Wang
+tissue/water factors to the ITRC data. Chemical inputs use PubChem SMILES and
+physicochemical descriptors rather than the known-inaccurate molecular metadata in the
+ITRC workbook.
+
+The exact Google Sheet extraction and combined row-level dataset are intentionally kept
+local and ignored by Git. They should only be published after an explicit data-sharing
+decision. Expanded metrics and row-level predictions are also kept local because they are
+derived partly from that Sheet. The public repository contains the preparation and
+evaluation code, public-source descriptors, and tests.
+
+Log10 errors are multiplicative: 0.301 is 2-fold, 0.477 is 3-fold, and 1.0 is 10-fold.
+The expanded pilot is therefore not accurate enough for scientific prediction yet.
 

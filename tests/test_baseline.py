@@ -6,6 +6,7 @@ from pfas_bioaccumulation.baseline import (
     choose_features,
     closest_group_holdout,
     grouped_holdout,
+    leave_one_paper_out,
     prepare_rows,
 )
 
@@ -69,4 +70,17 @@ def test_grouped_split_optimizes_row_fraction_for_unequal_papers():
     train, test = closest_group_holdout(groups, 0.2, seed=42)
     assert len(test) == 20
     assert set(groups[train]).isdisjoint(set(groups[test]))
+
+
+def test_leave_one_paper_out_predicts_every_row_once():
+    prepared, _ = prepare_rows(synthetic_table())
+    features = choose_features(prepared)
+    metrics, predictions, assignments, _ = leave_one_paper_out(prepared, features, seed=7)
+    assert len(predictions) == len(prepared)
+    assert predictions["predicted_log10_accumulation_factor"].notna().all()
+    assert metrics["n_papers"] == 10
+    assert set(metrics["per_paper"]) == set(prepared["Paper_ID"])
+    assert (assignments["Paper_ID"] == assignments["held_out_paper"]).all()
+    assert 0 <= metrics["model"]["within_2x_fraction"] <= 1
+    assert metrics["model"]["within_2x_fraction"] <= metrics["model"]["within_10x_fraction"]
 

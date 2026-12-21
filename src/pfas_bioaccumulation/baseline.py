@@ -24,9 +24,12 @@ from sklearn.preprocessing import OneHotEncoder
 COMPATIBLE_ENDPOINTS = ("BAF", "BCF", "RCF", "SCF", "FCF")
 
 DEFAULT_FEATURES = [
-    "PFAS", "PFAS_Class", "Func_Group", "C_Count", "Chain", "Molecular_Weight",
+    "PFAS", "PFAS_Class", "Func_Group", "Chain", "MolecularWeight",
+    "XLogP", "TPSA", "HBondDonorCount", "HBondAcceptorCount", "RotatableBondCount",
+    "HeavyAtomCount", "Charge", "Total_Carbon_Count", "Fluorine_Count",
     "Endpoint_Type", "Source_Medium", "Numerator_Basis", "Denominator_Basis",
-    "Value_Type", "Plant_Species", "Plant_Family", "Organ", "Edible", "Crop_Type",
+    "Reported_Term", "Target_Unit", "Value_Type", "Plant_Species", "Plant_Family",
+    "Organ", "Edible", "Crop_Type",
     "Exposure_Source", "Input_Pathway", "Applied_Conc", "Exposure_Duration",
     "Water_Source", "Water_Conc", "Water_pH", "DOC_DOM", "Salinity",
     "Soil_Texture", "Sand_pct", "Silt_pct", "Clay_pct", "SOC_pct", "SOM_pct",
@@ -135,12 +138,19 @@ def make_model(frame: pd.DataFrame, features: list[str], seed: int) -> Pipeline:
 
 
 def _metrics(observed: np.ndarray, predicted: np.ndarray) -> dict:
+    absolute_error = np.abs(observed - predicted)
     spearman = pd.Series(observed).rank().corr(pd.Series(predicted).rank())
+    mae = float(mean_absolute_error(observed, predicted))
     return {
-        "mae_log10": float(mean_absolute_error(observed, predicted)),
+        "mae_log10": mae,
+        "mae_multiplicative_factor": float(np.power(10.0, mae)),
+        "median_absolute_error_log10": float(np.median(absolute_error)),
         "rmse_log10": float(math.sqrt(mean_squared_error(observed, predicted))),
         "r2": float(r2_score(observed, predicted)),
         "spearman": None if pd.isna(spearman) else float(spearman),
+        "within_2x_fraction": float(np.mean(absolute_error <= math.log10(2))),
+        "within_3x_fraction": float(np.mean(absolute_error <= math.log10(3))),
+        "within_10x_fraction": float(np.mean(absolute_error <= 1.0)),
     }
 
 
@@ -251,6 +261,71 @@ def grouped_holdout(
     return metrics, predictions, assignments, final_model
 
 
+def leave_one_paper_out(
+    frame: pd.DataFrame,
+    features: list[str],
+    seed: int = 42,
+) -> tuple[dict, pd.DataFrame, pd.DataFrame, Pipeline]:
+    """Evaluate every paper once as a completely unseen test set."""
+    groups = frame["Paper_ID"].astype(str).to_numpy()
+    papers = np.unique(groups)
+    if len(papers) < 2:
+        raise ValueError("At least two independent Paper_ID groups are required.")
+    X = frame[features]
+    y = frame["_target_log10"].to_numpy(dtype=float)
+    prediction = np.full(len(frame), np.nan)
+    dummy_prediction = np.full(len(frame), np.nan)
+    per_paper = {}
+
+    for fold, paper in enumerate(papers):
+        test = np.flatnonzero(groups == paper)
+        train = np.flatnonzero(groups != paper)
+        model = make_model(frame.iloc[train], features, seed + fold)
+        model.fit(X.iloc[train], y[train])
+        prediction[test] = model.predict(X.iloc[test])
+        dummy = DummyRegressor(strategy="median")
+        dummy.fit(np.zeros((len(train), 1)), y[train])
+        dummy_prediction[test] = dummy.predict(np.zeros((len(test), 1)))
+        per_paper[paper] = {
+            "n_test_rows": int(len(test)),
+            "model": _metrics(y[test], prediction[test]),
+            "median_baseline": _metrics(y[test], dummy_prediction[test]),
+        }
+
+    metrics = {
+        "model": _metrics(y, prediction),
+        "median_baseline": _metrics(y, dummy_prediction),
+        "n_rows": int(len(frame)),
+        "n_papers": int(len(papers)),
+        "split_strategy": "leave-one-paper-out",
+        "feature_columns": features,
+        "per_paper": per_paper,
+    }
+    metrics["macro_paper_mae_log10"] = float(
+        np.mean([result["model"]["mae_log10"] for result in per_paper.values()])
+    )
+    metrics["macro_paper_median_baseline_mae_log10"] = float(
+        np.mean([result["median_baseline"]["mae_log10"] for result in per_paper.values()])
+    )
+    predictions = pd.DataFrame({
+        "Obs_ID": frame["Obs_ID"].astype(str).to_numpy()
+        if "Obs_ID" in frame else frame.index.astype(str),
+        "Paper_ID": groups,
+        "PFAS": frame["PFAS"].astype(str).to_numpy() if "PFAS" in frame else "",
+        "Endpoint_Type": frame["Endpoint_Type"].astype(str).to_numpy(),
+        "observed_accumulation_factor": frame["_target_native"].to_numpy(),
+        "observed_log10_accumulation_factor": y,
+        "predicted_log10_accumulation_factor": prediction,
+        "predicted_accumulation_factor": np.power(10.0, prediction),
+        "median_baseline_log10": dummy_prediction,
+        "held_out_paper": groups,
+    })
+    assignments = predictions[["Obs_ID", "Paper_ID", "held_out_paper"]].copy()
+    assignments["split"] = "test once; train in all other folds"
+    final_model = make_model(frame, features, seed).fit(X, y)
+    return metrics, predictions, assignments, final_model
+
+
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--input", required=True)
@@ -261,6 +336,10 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--feature-columns", help="Comma-separated explicit feature list")
     parser.add_argument("--output-dir", default="outputs/direct_baseline")
     parser.add_argument("--test-size", type=float, default=0.2)
+    parser.add_argument(
+        "--evaluation", choices=["grouped-holdout", "leave-one-paper-out"],
+        default="grouped-holdout",
+    )
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--min-samples", type=int, default=30)
     parser.add_argument("--audit-only", action="store_true")
@@ -301,9 +380,14 @@ def main() -> int:
         if args.feature_columns else None
     )
     features = choose_features(prepared, requested)
-    metrics, predictions, assignments, model = grouped_holdout(
-        prepared, features, args.test_size, args.seed
-    )
+    if args.evaluation == "leave-one-paper-out":
+        metrics, predictions, assignments, model = leave_one_paper_out(
+            prepared, features, args.seed
+        )
+    else:
+        metrics, predictions, assignments, model = grouped_holdout(
+            prepared, features, args.test_size, args.seed
+        )
     (output / "metrics.json").write_text(json.dumps(metrics, indent=2), encoding="utf-8")
     predictions.to_csv(output / "test_predictions.csv", index=False)
     assignments.to_csv(output / "split_assignments.csv", index=False)
