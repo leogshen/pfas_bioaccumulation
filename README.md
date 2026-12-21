@@ -67,6 +67,21 @@ python -m pfas_bioaccumulation.baseline \
   --seed 42
 ```
 
+To compare compatible soil and water subsets using Elastic Net, Random Forest, and
+gradient boosting under leave-one-paper-out validation:
+
+```bash
+python scripts/compare_separated_models.py \
+  --input data/processed/combined_accumulation_factors.csv \
+  --output-dir outputs/separated_models \
+  --seed 42
+```
+
+The comparison enforces minimum independent-paper and row counts. Soil root, shoot, or
+fruit models are not reported as validated results when their observations come from too
+few papers. Numerical outputs remain local when they depend on the private literature
+Sheet.
+
 Run from the repository root with `PYTHONPATH=src`, or install the package in editable
 mode with `python -m pip install -e .`.
 
