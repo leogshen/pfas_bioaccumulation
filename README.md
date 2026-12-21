@@ -82,6 +82,27 @@ fruit models are not reported as validated results when their observations come 
 few papers. Numerical outputs remain local when they depend on the private literature
 Sheet.
 
+To obtain the strongest leakage-controlled soil benchmark, run nested paper-grouped
+tuning. The outer loop holds out one entire paper for reporting; the inner loop selects
+among Ridge, Elastic Net, Random Forest, Extra Trees, histogram gradient boosting, and
+optional CPU CatBoost,
+including descriptor-only and context/identity feature sets. Thus neither the algorithm,
+features, nor hyperparameters are selected using the reported test paper.
+
+```bash
+python -m pip install -e ".[boost]"
+
+python scripts/optimize_soil_baseline.py \
+  --input data/processed/combined_accumulation_factors.csv \
+  --output-dir outputs/optimized_soil_baseline \
+  --seed 42
+```
+
+This nested result is the benchmark to freeze before evaluating MolFormer. MolFormer
+must use the same normalized target, rows, and outer paper folds. A descriptor-only track
+is retained alongside PFAS-identity models so later work can distinguish chemical
+representation gains from memorizing compound names.
+
 Run from the repository root with `PYTHONPATH=src`, or install the package in editable
 mode with `python -m pip install -e .`.
 
