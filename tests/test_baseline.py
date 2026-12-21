@@ -2,7 +2,12 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from pfas_bioaccumulation.baseline import choose_features, grouped_holdout, prepare_rows
+from pfas_bioaccumulation.baseline import (
+    choose_features,
+    closest_group_holdout,
+    grouped_holdout,
+    prepare_rows,
+)
 
 
 def synthetic_table():
@@ -57,4 +62,11 @@ def test_80_20_grouped_holdout_has_no_paper_leakage():
     assert metrics["n_papers_test"] == 2
     assert len(predictions) == metrics["n_rows_test"]
     assert predictions["predicted_log10_accumulation_factor"].notna().all()
+
+
+def test_grouped_split_optimizes_row_fraction_for_unequal_papers():
+    groups = np.array(["large"] * 80 + ["medium"] * 20 + ["small"] * 5)
+    train, test = closest_group_holdout(groups, 0.2, seed=42)
+    assert len(test) == 20
+    assert set(groups[train]).isdisjoint(set(groups[test]))
 

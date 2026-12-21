@@ -25,8 +25,9 @@ It can later be modeled as a separate endpoint or used as an auxiliary variable.
 - MAE, RMSE, R-squared, and Spearman correlation on the untouched test set.
 
 The model runs on CPU and does not require CUDA. Grouping by paper prevents repeated
-treatments or tissues from one study appearing in both training and test data. Because
-whole papers are held out, the observed row fraction may differ slightly from exactly 20%.
+treatments or tissues from one study appearing in both training and test data. The
+splitter chooses the combination of whole papers whose combined rows are closest to 20%,
+so the observed fraction may still differ when papers are large or uneven.
 
 ## Required columns
 
@@ -51,6 +52,10 @@ the value is reported, calculated, range-derived, or graph-digitized.
 ```bash
 python -m pip install -r requirements.txt
 
+python scripts/prepare_itrc.py \
+  --input /path/to/ITRC_Table5-2_Plants_BCF_BAF_Apr2020.xlsx \
+  --output data/processed/accumulation_factors.csv
+
 python -m pfas_bioaccumulation.baseline \
   --input data/processed/accumulation_factors.csv \
   --output-dir outputs/direct_baseline \
@@ -72,4 +77,13 @@ the existing project literature spreadsheet, and paper Supporting Information. S
 files are not committed until licensing and provenance fields are reviewed. The first
 data-preparation step is to create a normalized table without silently treating ranges,
 upper bounds, or digitized graph values as equivalent exact measurements.
+
+## First ITRC pilot result
+
+The seed-42 paper-grouped run is recorded in `results/itrc_seed42_metrics.json`. The split
+used 184 training rows from five papers and 53 test rows from the held-out Zhang 2015
+paper (77.6/22.4 by row, the closest whole-paper split to 80/20). The random forest did
+not beat the training-median predictor. This negative result is evidence that paper-level
+protocol differences and missing study context currently dominate the small dataset; it
+is not evidence that the held-out test set should be folded back into training.
 

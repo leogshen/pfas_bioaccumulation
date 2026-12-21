@@ -1,0 +1,48 @@
+{
+  "run": "ITRC Table 5-2 CPU random-forest pilot",
+  "seed": 42,
+  "target": "log10(Accumulation_Factor)",
+  "split": {
+    "strategy": "paper-grouped holdout optimized for requested row fraction",
+    "requested_test_fraction": 0.2,
+    "observed_test_fraction": 0.22362869198312235,
+    "training_rows": 184,
+    "test_rows": 53,
+    "training_papers": 5,
+    "test_papers": 1,
+    "held_out_paper": "Zhang2015"
+  },
+  "data": {
+    "rows": 237,
+    "papers": 6,
+    "pfas": 14,
+    "tissues": 9,
+    "endpoint_counts": {
+      "BCF": 129,
+      "SCF": 36,
+      "RCF": 35,
+      "BAF": 21,
+      "FCF": 16
+    },
+    "value_type_counts": {
+      "reported_single_in_min_or_max_column": 165,
+      "reported_mean": 48,
+      "geometric_midpoint_of_range": 13,
+      "reported_single_min_equals_max": 11
+    }
+  },
+  "random_forest": {
+    "mae_log10": 1.2451354509519428,
+    "rmse_log10": 1.410454788123423,
+    "r2": -2.861501310233192,
+    "spearman": -0.04147137897484267
+  },
+  "training_median_baseline": {
+    "mae_log10": 0.7759444768048652,
+    "rmse_log10": 0.9253895706929315,
+    "r2": -0.6622144323492407,
+    "spearman": null
+  },
+  "interpretation": "The random forest does not generalize to the held-out Zhang 2015 study and performs worse than the training-median predictor."
+}
+

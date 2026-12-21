@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import itertools
 import json
 import math
 from pathlib import Path
@@ -16,7 +17,6 @@ from sklearn.dummy import DummyRegressor
 from sklearn.ensemble import RandomForestRegressor
 from sklearn.impute import SimpleImputer
 from sklearn.metrics import mean_absolute_error, mean_squared_error, r2_score
-from sklearn.model_selection import GroupShuffleSplit
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import OneHotEncoder
 
@@ -24,7 +24,7 @@ from sklearn.preprocessing import OneHotEncoder
 COMPATIBLE_ENDPOINTS = ("BAF", "BCF", "RCF", "SCF", "FCF")
 
 DEFAULT_FEATURES = [
-    "PFAS", "PFAS_Class", "Func_Group", "C_Count", "Chain",
+    "PFAS", "PFAS_Class", "Func_Group", "C_Count", "Chain", "Molecular_Weight",
     "Endpoint_Type", "Source_Medium", "Numerator_Basis", "Denominator_Basis",
     "Value_Type", "Plant_Species", "Plant_Family", "Organ", "Edible", "Crop_Type",
     "Exposure_Source", "Input_Pathway", "Applied_Conc", "Exposure_Duration",
@@ -144,6 +144,44 @@ def _metrics(observed: np.ndarray, predicted: np.ndarray) -> dict:
     }
 
 
+def closest_group_holdout(groups: np.ndarray, test_size: float, seed: int) -> tuple[np.ndarray, np.ndarray]:
+    """Select whole groups whose combined rows are closest to the requested test share."""
+    unique, counts = np.unique(groups, return_counts=True)
+    if len(unique) < 2:
+        raise ValueError("At least two independent groups are required.")
+    target = len(groups) * test_size
+    rng = np.random.RandomState(seed)
+    order = rng.permutation(len(unique))
+    unique = unique[order]
+    counts = counts[order]
+
+    best_indices = None
+    best_score = None
+    if len(unique) <= 20:
+        candidates = (
+            combo
+            for size in range(1, len(unique))
+            for combo in itertools.combinations(range(len(unique)), size)
+        )
+    else:
+        candidates = (
+            tuple(np.flatnonzero(rng.rand(len(unique)) < test_size)) for _ in range(5000)
+        )
+    for combo in candidates:
+        if not combo or len(combo) == len(unique):
+            continue
+        rows = int(counts[list(combo)].sum())
+        score = (abs(rows - target), len(combo))
+        if best_score is None or score < best_score:
+            best_indices, best_score = combo, score
+    if best_indices is None:
+        raise RuntimeError("Could not construct a non-empty grouped holdout.")
+    test_groups = set(unique[list(best_indices)])
+    test = np.flatnonzero(np.isin(groups, list(test_groups)))
+    train = np.flatnonzero(~np.isin(groups, list(test_groups)))
+    return train, test
+
+
 def grouped_holdout(
     frame: pd.DataFrame,
     features: list[str],
@@ -158,8 +196,7 @@ def grouped_holdout(
 
     X = frame[features]
     y = frame["_target_log10"].to_numpy(dtype=float)
-    splitter = GroupShuffleSplit(n_splits=1, test_size=test_size, random_state=seed)
-    train, test = next(splitter.split(X, y, groups))
+    train, test = closest_group_holdout(groups, test_size, seed)
 
     model = make_model(frame.iloc[train], features, seed)
     model.fit(X.iloc[train], y[train])
@@ -185,7 +222,7 @@ def grouped_holdout(
         "n_papers_test": int(len(test_papers)),
         "test_fraction_requested": float(test_size),
         "test_fraction_observed": float(len(test) / len(frame)),
-        "split_strategy": "paper-grouped holdout",
+        "split_strategy": "paper-grouped holdout optimized for requested row fraction",
         "feature_columns": features,
     }
 
