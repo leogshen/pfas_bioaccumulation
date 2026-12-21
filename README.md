@@ -3,6 +3,10 @@
 CPU-first machine-learning baselines for predicting PFAS accumulation in plant tissues.
 This is a separate project from the PFAS toxicity/MolFormer repository.
 
+Known scientific and validation limitations are tracked in **[OBSTACLES.md](OBSTACLES.md)**.
+The current priority is separating incompatible soil-, water-, and mixed-basis endpoints
+before increasing model complexity.
+
 ## Initial modeling target
 
 The normalized response is `log10(Accumulation_Factor)`. Compatible reported endpoints
